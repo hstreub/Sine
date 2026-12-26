@@ -31,6 +31,8 @@ it("Zen Mods opens Sine in fresh and reused preferences tabs", async () => {
   const wm = Services.wm;
   const currentWindow = () => wm.getMostRecentWindow("navigator:browser");
   await waitFor(() => currentWindow()?.gBrowserInit?.delayedStartupFinished, "Zen did not start");
+  await currentWindow().SessionStore.promiseAllWindowsRestored;
+  await waitFor(() => currentWindow()?.SineAPI?.manager, "Sine did not initialize");
   const win = currentWindow();
   await win.openPreferences("paneZenMarketplace");
   const browser = win.gBrowser.selectedBrowser;
@@ -51,6 +53,10 @@ it("Zen Mods opens Sine in fresh and reused preferences tabs", async () => {
     await waitFor(() => view() === "panePrivacy", "Privacy did not reopen");
     browser.contentWindow.location.hash = "zenMarketplace";
     await waitFor(showingMods, "The marketplace hash did not return to Sine");
+  } catch (error) {
+    throw new Error(`${error.message} (URL: ${browser.currentURI.spec}, view: ${view()})`, {
+      cause: error,
+    });
   } finally {
     const tab = win.gBrowser.getTabForBrowser(browser);
     if (tab && browser.currentURI.spec.startsWith("about:preferences")) win.gBrowser.removeTab(tab);
