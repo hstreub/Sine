@@ -35,7 +35,9 @@ jobs:
           printf '%s\n' 'user_pref("browser.dom.window.dump.enabled",true);' 'user_pref("startup.homepage_welcome_url","");' 'user_pref("startup.homepage_welcome_url.additional","");' 'user_pref("sine.engine.auto-update",false);' 'user_pref("sine.auto-updates",false);' > .browsercfg/browsers/zen_twilight/profile/user.js
           grep '^Version=' .browsercfg/browsers/zen_twilight/browser/application.ini
           status=0
-          timeout -k 5 60 bun run test 2>&1 | tee "$RUNNER_TEMP/results" || status=$?
+          timeout -k 5 60 bun run test > "$RUNNER_TEMP/results" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/results"
+          echo "browsercfg exit: $status"
           grep 'Zen Mods opens Sine' "$RUNNER_TEMP/results"
           if [[ $VERSION == baseline ]]; then
             test "$status" = 1
