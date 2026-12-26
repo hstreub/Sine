@@ -1,0 +1,43 @@
+name: Isolated Zen validation
+on:
+  push:
+    branches: [test/zen-mods-831]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.repository == 'hstreub/Sine'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [baseline, patched]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+      - run: bun ci
+      - run: bunx browsercfg select --browser zen-twilight --download
+      - name: Test navigation
+        env:
+          MOZ_DISABLE_CONTENT_SANDBOX: "1"
+          VERSION: ${{ matrix.version }}
+        run: |
+          if [[ $VERSION == baseline ]]; then
+            git restore --source=f21fc3fca28779a5dca84a90241afa444f1fad54 src/core/settings.mjs
+          fi
+          printf '%s\n' 'user_pref("startup.homepage_welcome_url","");' 'user_pref("startup.homepage_welcome_url.additional","");' 'user_pref("sine.engine.auto-update",false);' 'user_pref("sine.auto-updates",false);' > .browsercfg/browsers/zen_twilight/profile/user.js
+          grep '^Version=' .browsercfg/browsers/zen_twilight/browser/application.ini
+          status=0
+          timeout 120 bun run test 2>&1 | tee "$RUNNER_TEMP/results" || status=$?
+          grep 'Zen Mods opens Sine' "$RUNNER_TEMP/results"
+          if [[ $VERSION == baseline ]]; then
+            test "$status" = 1
+            grep 'Mods did not return to Sine in the same tab' "$RUNNER_TEMP/results"
+          else
+            test "$status" = 0
+            grep '2 passed' "$RUNNER_TEMP/results"
+          fi
