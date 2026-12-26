@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: [patched]
+        version: [baseline, patched, compatibility]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -36,11 +36,9 @@ jobs:
           grep '^Version=' .browsercfg/browsers/zen_twilight/browser/application.ini
           bunx browsercfg import
           chrome=.browsercfg/browsers/zen_twilight/profile/chrome
-          sed -i '/const ws =/a\    dump("bootstrap started\\n"); ws.addEventListener("error", () => dump("WS failed\\n"));' "$chrome/bootstrap.sys.mjs"
-          sed -i '/const testDir/a\        dump("WS connected\\n");' "$chrome/bootstrap.sys.mjs"
-          sed -i '/await fn();/i\                    dump("Executing " + name + "\\n");' "$chrome/bootstrap.sys.mjs"
-          sed -i '/Services.scriptloader.loadSubScript/c\            try { Services.scriptloader.loadSubScript(fileURI, { it }); } catch (error) { dump("Load error " + error + "\\n"); throw error; }' "$chrome/bootstrap.sys.mjs"
-          sed -i '/const cmanifest = Services.dirsvc.get("UChrm", Ci.nsIFile);$/i dump("bootloader active\\n");' .browsercfg/browsers/zen_twilight/browser/config.js
+          # Twilight rejects file: subscripts. Use browsercfg's existing chrome manifest.
+          sed -i 's|Services.io.newFileURI(file).spec|"chrome://userchrome/content/tests/" + file.leafName|' "$chrome/bootstrap.sys.mjs"
+          grep 'chrome://userchrome/content/tests/' "$chrome/bootstrap.sys.mjs"
           status=0
           timeout -k 5 40 bunx browsercfg test --no-import > "$RUNNER_TEMP/results" 2>&1 || status=$?
           cat "$RUNNER_TEMP/results"
