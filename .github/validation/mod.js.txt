@@ -1,0 +1,75 @@
+it("Mod install, CSS, JS, preferences, navigation, toggles and removal", async () => {
+  const { setTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+  const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const wait = async (fn, label) => {
+    for (let i = 0; i < 150; i++) {
+      if (await fn()) return;
+      await delay(50);
+    }
+    throw new Error(label);
+  };
+  const wm = Services.wm;
+  await wait(() => wm.getMostRecentWindow("navigator:browser")?.gBrowserInit?.delayedStartupFinished, "startup");
+  const win = wm.getMostRecentWindow("navigator:browser");
+  const root = win.document.documentElement;
+  const api = ChromeUtils.importESModule("chrome://userscripts/content/utils/uc_api.sys.mjs").default;
+  const utils = ChromeUtils.importESModule("chrome://userscripts/content/core/utils.sys.mjs").default;
+  const manager = ChromeUtils.importESModule("chrome://userscripts/content/core/manager.sys.mjs").default;
+  const id = "sine-validation";
+  const data = async () => (await utils.getMods())[id];
+  const css = () => win.getComputedStyle(root).getPropertyValue("--sine-validation").trim() === "applied";
+  const js = () => root.getAttribute("validation-js") === "active";
+  const previous = { fetch: api.fetch, unpackRemoteArchive: api.unpackRemoteArchive };
+  api.fetch = async url => {
+    if (!url.endsWith("/marketplace.json")) throw new Error("Unexpected URL " + url);
+    return { [id]: { id, name: "Validation", description: "Synthetic mod", version: "1", homepage: "https://github.com/example/validation", commit: "1234567", supportsUnload: true,
+      scripts: { "validation.uc.js": { include: ["chrome://browser/content/browser.xhtml"] } } } };
+  };
+  api.unpackRemoteArchive = options => previous.unpackRemoteArchive.call(api, { ...options, url: "data:application/zip;base64,ZIP_BYTES" });
+  try {
+    await manager.installMod(id, "store", false);
+  } finally {
+    Object.assign(api, previous);
+  }
+  await wait(async () => (await data())?.enabled, "installation");
+  await manager.rebuildMods();
+  await wait(css, "chrome CSS application");
+  await wait(js, "script execution");
+  await wait(async () => (await IOUtils.readUTF8(utils.contentFile)).includes(id + "/userContent.css"), "content CSS registration");
+  await win.openPreferences("paneZenMarketplace");
+  const browser = win.gBrowser.selectedBrowser;
+  const query = selector => browser.contentDocument?.querySelector(selector);
+  const item = '[mod-id="sine-validation"]';
+  await wait(() => query(item)?.getClientRects().length && query("#validation-flag"), "mod row or preference missing");
+  query(item + " .sineItemConfigureButton").click();
+  await wait(() => query(item + " dialog").open, "configuration dialog");
+  query("#validation-flag").click();
+  await wait(() => Services.prefs.getBoolPref("validation.flag", false), "preference did not change");
+  query(item + " dialog").close();
+  await win.openPreferences("panePrivacy");
+  await wait(() => query("#categories").currentView === "panePrivacy", "privacy");
+  const timings = [];
+  for (let i = 0; i < 5; i++) {
+    const start = win.performance.now();
+    await win.openPreferences("paneZenMarketplace");
+    await wait(() => query(item)?.getClientRects().length, "navigation");
+    timings.push(Math.round(win.performance.now() - start));
+    if (i < 4) {
+      await win.openPreferences("panePrivacy");
+      await wait(() => query("#categories").currentView === "panePrivacy", "privacy");
+    }
+  }
+  dump("MOD NAVIGATION ms " + timings.join(",") + "\n");
+  if (Math.max(...timings) > 1000) throw new Error("Slow navigation " + timings);
+  if (query(item + " #validation-flag").getAttribute("checked") !== "true") throw new Error("lost preference");
+  const toggle = () => query(item + " .sineItemPreferenceToggle").click();
+  toggle();
+  await wait(async () => !(await data()).enabled, "disable");
+  await wait(() => !css(), "CSS unload");
+  await wait(() => !js(), "script unload");
+  toggle();
+  await wait(async () => (await data()).enabled && css() && js(), "re-enable");
+  await manager.removeMod(id);
+  await manager.loadMods(browser.contentWindow);
+  await wait(async () => !(await data()) && !(await IOUtils.exists(utils.getModFolder(id))) && !query(item) && !js() && !css(), "removal");
+});

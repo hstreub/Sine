@@ -12,12 +12,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: [baseline, patched]
+        version: [baseline, patched, compatibility]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 8
+          fetch-depth: 25
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
       - run: bun ci
       - run: bunx browsercfg select --browser zen-twilight --download
@@ -29,15 +29,23 @@ jobs:
           if [[ $VERSION == baseline ]]; then
             git restore --source=f21fc3fca28779a5dca84a90241afa444f1fad54 src/core/settings.mjs
           fi
-          printf '%s\n' 'user_pref("startup.homepage_welcome_url","");' 'user_pref("startup.homepage_welcome_url.additional","");' 'user_pref("sine.engine.auto-update",false);' 'user_pref("sine.auto-updates",false);' > .browsercfg/browsers/zen_twilight/profile/user.js
+          if [[ $VERSION == compatibility ]]; then
+            python3 .github/validation/fixture.py
+          fi
+          printf '%s\n' 'user_pref("browser.dom.window.dump.enabled",true);' 'user_pref("startup.homepage_welcome_url","");' 'user_pref("startup.homepage_welcome_url.additional","");' 'user_pref("sine.engine.auto-update",false);' 'user_pref("sine.auto-updates",false);' > .browsercfg/browsers/zen_twilight/profile/user.js
           grep '^Version=' .browsercfg/browsers/zen_twilight/browser/application.ini
           status=0
-          timeout 120 bun run test 2>&1 | tee "$RUNNER_TEMP/results" || status=$?
+          timeout -k 5 60 bun run test 2>&1 | tee "$RUNNER_TEMP/results" || status=$?
           grep 'Zen Mods opens Sine' "$RUNNER_TEMP/results"
           if [[ $VERSION == baseline ]]; then
             test "$status" = 1
             grep 'Mods did not return to Sine in the same tab' "$RUNNER_TEMP/results"
           else
             test "$status" = 0
-            grep '2 passed' "$RUNNER_TEMP/results"
+            if [[ $VERSION == compatibility ]]; then
+              grep 'Mod install, CSS' "$RUNNER_TEMP/results"
+              grep '3 passed' "$RUNNER_TEMP/results"
+            else
+              grep '2 passed' "$RUNNER_TEMP/results"
+            fi
           fi
